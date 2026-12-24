@@ -1,3 +1,4 @@
+"""Extraction du texte des PDF avec pypdf + decoupage en chunks."""
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,7 @@ def clean_text(text: str) -> str:
 
 
 def extract_pages(pdf_path: Path):
-    
+    """Retourne une liste (numero_page, texte) pour un PDF."""
     reader = PdfReader(str(pdf_path))
     pages = []
     for i, page in enumerate(reader.pages, start=1):
@@ -37,7 +38,7 @@ def extract_pages(pdf_path: Path):
 
 
 def split_text(text: str, size: int, overlap: int):
-    
+    """Decoupe en fenetres glissantes, en coupant de preference sur une fin de phrase."""
     if len(text) <= size:
         return [text]
     chunks, start = [], 0

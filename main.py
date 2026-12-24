@@ -1,3 +1,9 @@
+"""Interface en ligne de commande.
+
+  python main.py ingest            # indexe les PDF de data/pdfs
+  python main.py ask "question"    # pose une question
+  python main.py chat              # mode conversation
+"""
 import argparse
 
 from biblio import rag
