@@ -1,3 +1,4 @@
+"""Fournisseurs d'embeddings : local (sentence-transformers), OpenAI, ou dummy (tests)."""
 import hashlib
 import re
 
@@ -7,7 +8,7 @@ from . import config
 
 
 class Embedder:
-    def embed(self, texts):  # -> np.ndarray float32 (n, d), normalise L2
+    def embed(self, texts): 
         raise NotImplementedError
 
 

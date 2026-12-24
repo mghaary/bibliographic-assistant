@@ -1,5 +1,7 @@
-
+"""Interface web Streamlit.   Lancer :  streamlit run app.py"""
+import hashlib
 import html
+import os
 from pathlib import Path
 
 import streamlit as st
@@ -31,8 +33,24 @@ def index_stamp() -> float:
     return (config.INDEX_DIR / "faiss.index").stat().st_mtime if index_ready() else 0.0
 
 
+KEY_VARS = {"groq": ["GROQ_API_KEY", "OPENAI_API_KEY"], "openai": ["OPENAI_API_KEY"], "anthropic": ["ANTHROPIC_API_KEY"]}
+
+
+def key_var() -> str:
+    return KEY_VARS.get(config.LLM_PROVIDER, ["API_KEY"])[0]
+
+
+def has_key() -> bool:
+    return config.LLM_PROVIDER == "echo" or any(os.getenv(v) for v in KEY_VARS.get(config.LLM_PROVIDER, []))
+
+
+def key_id() -> str:
+    raw = "|".join(os.getenv(v, "") for v in KEY_VARS.get(config.LLM_PROVIDER, []))
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+
 @st.cache_resource(show_spinner="Chargement du modèle d'embeddings et de l'index...")
-def load_assistant(stamp: float):
+def load_assistant(stamp: float, key_fingerprint: str):
     return rag.Assistant()
 
 
@@ -47,7 +65,7 @@ def render_sources(sources):
                 f"<i>{html.escape(s['extrait'])}…</i></div>", unsafe_allow_html=True)
 
 
-# barre 
+# ---------------------------------------------------------------- barre latérale
 with st.sidebar:
     st.header("📁 Corpus")
     config.PDF_DIR.mkdir(parents=True, exist_ok=True)
@@ -74,6 +92,16 @@ with st.sidebar:
                 st.error(f"Échec de l'indexation : {e}")
 
     st.divider()
+    st.header("🔑 Clé API")
+    if has_key():
+        st.caption(f"✅ Clé détectée pour « {config.LLM_PROVIDER} »")
+    else:
+        st.warning(f"Aucune clé trouvée pour « {config.LLM_PROVIDER} ». Colle-la ci-dessous ou ajoute {key_var()} dans le fichier .env.")
+    typed = st.text_input("Coller une clé API (gardée en mémoire, jamais enregistrée)", type="password")
+    if typed:
+        os.environ[key_var()] = typed.strip()
+
+    st.divider()
     st.header("🔧 Réglages")
     top_k = st.slider("Passages utilisés (top-k)", 1, 10, config.TOP_K)
     st.caption(f"LLM : {config.LLM_PROVIDER} / {config.LLM_MODEL}")
@@ -82,7 +110,7 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
-# page principale
+# ---------------------------------------------------------------- page principale
 st.markdown("""<div class='hero'><h1>📚 Assistant de recherche bibliographique</h1>
 <p>Pose une question en langage naturel sur tes articles scientifiques : chaque réponse cite ses sources (fichier et page).</p></div>""",
             unsafe_allow_html=True)
@@ -105,8 +133,11 @@ if question:
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
+        if not has_key():
+            st.error(f"Clé API manquante ({key_var()}). Ajoute-la dans la barre latérale ou dans le fichier .env.")
+            st.stop()
         try:
-            bot = load_assistant(index_stamp())
+            bot = load_assistant(index_stamp(), key_id())
             bot.top_k = top_k
             with st.spinner("Recherche dans le corpus et génération de la réponse..."):
                 res = bot.ask(question)

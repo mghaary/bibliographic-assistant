@@ -1,3 +1,9 @@
+"""Tests de bout en bout hors-ligne : PDF synthetiques + embeddings 'dummy' + LLM 'echo'.
+
+Si faiss n'est pas installe (environnement sans reseau), un remplacant numpy minimal
+est injecte UNIQUEMENT pour tester la logique du projet. Avec faiss-cpu installe,
+c'est la vraie bibliotheque qui est utilisee.
+"""
 import sys
 import types
 from pathlib import Path

@@ -1,209 +1,310 @@
 =====================================================================
- ASSISTANT DE RECHERCHE BIBLIOGRAPHIQUE  (RAG sur PDF scientifiques)
+ ASSISTANT DE RECHERCHE BIBLIOGRAPHIQUE
+ Interroger en langage naturel un corpus d'articles scientifiques (PDF)
+ et obtenir des réponses sourcées (citations : fichier + page)
 =====================================================================
 
-Depot GitHub : https://github.com/mghaary/bibliographic-assistant
+TABLE DES MATIÈRES
+   1. Présentation
+   2. Démarrage rapide (la méthode la plus simple)
+   3. Prérequis
+   4. Installation manuelle (avec pip)
+   5. Configuration (fichier .env)
+   6. Utilisation
+   7. Structure du projet
+   8. Déploiement avec Docker (optionnel)
+   9. Publication sur GitHub
+  10. Déploiement en ligne (optionnel)
+  11. Tests
+  12. Dépannage
+  13. Limites connues
+  14. Contenu des livrables
+  15. Travail en équipe (collaborateurs)
 
-1. PRESENTATION
+
+1. PRÉSENTATION
 ---------------
-Cet outil permet d'interroger en langage naturel un corpus d'articles
-scientifiques au format PDF et d'obtenir des reponses SOURCEES : chaque
-affirmation est accompagnee d'une citation [n] qui renvoie au fichier
-PDF et au numero de page.
+L'application répond à des questions sur vos articles PDF et cite ses
+sources : chaque affirmation renvoie à un passage précis (fichier, page).
 
-Principe (RAG - Retrieval Augmented Generation) :
-  PDF --pypdf--> texte --> chunks --embeddings--> index FAISS
-  Question --embedding--> recherche top-k dans FAISS --> extraits
-  extraits + question --> LLM (API) --> reponse avec citations [n]
+Principe (RAG = Retrieval-Augmented Generation) :
+  PDF --pypdf--> texte --> passages --embeddings--> index FAISS
+  Question --embedding--> recherche des 5 passages les plus proches
+  passages + question --> LLM (API) --> réponse avec citations [n]
 
-Technologies : Python 3.10+, pypdf, faiss-cpu, sentence-transformers
-(embeddings locaux) ou API OpenAI (embeddings), Streamlit (interface web),
-LLM via API Groq, Anthropic ou OpenAI.
+Technologies : Python, pypdf (extraction PDF), sentence-transformers
+(embeddings locaux, multilingues) ou API OpenAI, faiss-cpu (index
+vectoriel), API de LLM (Groq, OpenAI ou Anthropic), Streamlit
+(interface web).
 
-2. STRUCTURE DU PROJET
+
+2. DÉMARRAGE RAPIDE
+-------------------
+WINDOWS
+  1) Installer Python 3.10 à 3.12 : https://www.python.org/downloads/
+     (cocher « Add python.exe to PATH » dans l'installateur).
+  2) Double-cliquer sur  install.bat
+     Il crée l'environnement virtuel, exécute « pip install -r
+     requirements.txt », crée le fichier .env et l'ouvre.
+  3) Dans .env, coller votre clé après  GROQ_API_KEY=  puis enregistrer.
+     (Clé Groq : https://console.groq.com/keys . Il est aussi possible de
+     coller la clé directement dans l'application, étape 5.)
+  4) Double-cliquer sur  run.bat
+     L'application s'ouvre dans le navigateur : http://localhost:8501
+  5) Dans l'application : ajouter les PDF (barre latérale), cliquer sur
+     « Indexer / réindexer », puis poser vos questions.
+
+LINUX / MACOS
+  bash install.sh
+  nano .env            (coller la clé après GROQ_API_KEY=)
+  bash run.sh
+
+La première indexation télécharge le modèle d'embeddings (Internet
+nécessaire, une seule fois) : elle peut prendre quelques minutes.
+
+
+POUR L'ÉVALUATEUR (depuis GitHub)
+  Sans Git : sur la page du dépôt, « Code » > « Download ZIP », puis
+  extraire l'archive. Avec Git :
+      git clone https://github.com/VOTRE_COMPTE/NOM_DU_DEPOT.git
+      cd NOM_DU_DEPOT
+  Ensuite : Windows -> install.bat, coller une clé Groq dans .env,
+  run.bat ; Linux/macOS -> bash install.sh, nano .env, bash run.sh.
+  La clé API n'est jamais publiée sur GitHub : l'évaluateur utilise la
+  sienne (gratuite sur https://console.groq.com/keys) ou une clé fournie
+  séparément par l'auteur. Dans l'application : indexer, puis questionner.
+
+3. PRÉREQUIS
+------------
+  - Python 3.10 à 3.12 (si l'installation de faiss-cpu échoue avec une
+    version plus récente, installer Python 3.12)
+  - Connexion Internet (installation, premier téléchargement du modèle,
+    appels à l'API du LLM)
+  - Environ 3 Go d'espace disque (PyTorch + modèle d'embeddings)
+  - Une clé API : Groq (par défaut), OpenAI ou Anthropic
+  - Des PDF contenant du texte. Les PDF scannés (images) ne sont pas
+    lus (pas d'OCR).
+
+
+4. INSTALLATION MANUELLE (équivalent de install.bat / install.sh)
+-----------------------------------------------------------------
+Ouvrir un terminal dans le dossier du projet, puis :
+
+  Windows (PowerShell)                 Linux / macOS
+  --------------------                 -------------
+  python -m venv venv                  python3 -m venv venv
+  venv\Scripts\activate                source venv/bin/activate
+  pip install -r requirements.txt      pip install -r requirements.txt
+  copy .env.example .env               cp .env.example .env
+  notepad .env                         nano .env
+
+Si PowerShell refuse l'activation (« l'exécution de scripts est
+désactivée ») :
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+Lancer ensuite :  streamlit run app.py
+
+
+5. CONFIGURATION (fichier .env)
+-------------------------------
+Pas de guillemets, pas d'espaces autour du signe =. Exemple (Groq) :
+
+  LLM_PROVIDER=groq
+  LLM_MODEL=llama-3.3-70b-versatile
+  GROQ_API_KEY=gsk_votre_cle
+
+  EMBED_PROVIDER=local
+  EMBED_MODEL=paraphrase-multilingual-MiniLM-L12-v2
+
+Variables disponibles :
+  LLM_PROVIDER     groq | openai | anthropic
+  LLM_MODEL        nom du modèle du fournisseur choisi
+  GROQ_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY   clé du fournisseur
+  EMBED_PROVIDER   local (défaut, gratuit) | openai
+  EMBED_MODEL      modèle d'embeddings (défaut : multilingue, 384 dim.)
+  CHUNK_SIZE       taille d'un passage en caractères (défaut 900)
+  CHUNK_OVERLAP    chevauchement entre passages (défaut 150)
+  TOP_K            nombre de passages envoyés au LLM (défaut 5)
+
+Le nom des variables doit être exact (LLM_PROVIDER, et non LLMA_PROVIDER
+ni LLM-PROVIDER). Si vous changez de modèle d'embeddings, réindexer.
+SÉCURITÉ : ne jamais publier le fichier .env (il est exclu par .gitignore).
+
+
+6. UTILISATION
+--------------
+INTERFACE WEB (recommandée) : lancer run.bat / bash run.sh
+  - Barre latérale : ajout de PDF, bouton « Indexer / réindexer »,
+    champ pour coller une clé API, réglage du nombre de passages.
+  - Zone centrale : conversation. Sous chaque réponse, le bloc
+    « Sources » montre le fichier, la page, le score et l'extrait.
+
+LIGNE DE COMMANDE (environnement virtuel activé) :
+  python main.py ingest                 indexe les PDF de data/pdfs
+  python main.py ask "Votre question"   pose une question
+  python main.py chat                   conversation (q pour quitter)
+
+Fichiers et dossiers manipulés :
+  data/pdfs/   dépôt des articles PDF
+  index/       index généré (faiss.index + chunks.json), recréé par
+               l'indexation ; supprimer ces deux fichiers force une
+               reconstruction complète.
+
+Commandes utiles sur les fichiers (PowerShell) :
+  dir data\pdfs                          lister les PDF du corpus
+  copy "C:\chemin\*.pdf" data\pdfs\      ajouter des PDF
+  del index\faiss.index, index\chunks.json    réinitialiser l'index
+(Linux/macOS : ls data/pdfs ; cp /chemin/*.pdf data/pdfs/ ;
+ rm -f index/faiss.index index/chunks.json)
+
+
+7. STRUCTURE DU PROJET
 ----------------------
   app.py                  interface web Streamlit
-  main.py                 interface ligne de commande (ingest / ask / chat)
-  requirements.txt        dependances Python
-  .env.example            modele de configuration (cles API, modeles)
+  main.py                 interface ligne de commande
+  install.bat / run.bat   installation et lancement (Windows)
+  install.sh / run.sh     installation et lancement (Linux / macOS)
+  requirements.txt        dépendances Python
+  .env.example            modèle de configuration (copier en .env)
   .gitignore              fichiers exclus de GitHub (.env, venv, index)
-  Dockerfile              deploiement conteneurise
-  readme.txt              ce fichier (installation et deploiement)
-  biblio/config.py        parametres (chunking, top-k, modeles)
-  biblio/pdf_extract.py   extraction pypdf + nettoyage + decoupage
+  .dockerignore           fichiers exclus de l'image Docker
+  .streamlit/             thème Streamlit + modèle de secrets
+  Dockerfile, docker-compose.yml   déploiement conteneurisé
+  biblio/config.py        paramètres
+  biblio/pdf_extract.py   extraction pypdf, nettoyage, découpage
   biblio/embeddings.py    embeddings : local | openai | dummy (tests)
-  biblio/index.py         index FAISS (IndexFlatIP, cosinus)
-  biblio/llm.py           appel du LLM : groq | anthropic | openai | echo (tests)
-  biblio/rag.py           pipeline ingestion + question/reponse + citations
-  data/pdfs/              DEPOSER ICI les articles PDF
-  index/                  index genere (faiss.index + chunks.json)
+  biblio/index.py         index FAISS (IndexFlatIP, similarité cosinus)
+  biblio/llm.py           LLM : groq | openai | anthropic | echo (tests)
+  biblio/rag.py           pipeline : indexation + question/réponse
+  data/pdfs/              articles PDF du corpus
+  index/                  index généré
   tests/test_pipeline.py  tests de bout en bout hors-ligne
-  docs/                   rapport PDF et presentation PPTX
+  docs/                   rapport PDF et présentation PPTX
 
-3. PREREQUIS
-------------
-  - Python 3.10 ou superieur
-  - Git (pour cloner le depot)
-  - Acces Internet pour installer les paquets (et telecharger le modele
-    d'embeddings la premiere fois)
-  - Une cle API pour le LLM : Groq (GROQ_API_KEY), Anthropic
-    (ANTHROPIC_API_KEY) ou OpenAI (OPENAI_API_KEY)
-  - Docker (uniquement pour la section 7)
-  - Les PDF doivent contenir du texte. Les PDF scannes (images) ne sont
-    pas lus par pypdf : il faudrait un OCR (ex. pytesseract), non inclus.
 
-4. INSTALLATION (Windows / Linux / macOS)
------------------------------------------
-  a) Recuperer le projet :
-       git clone https://github.com/mghaary/bibliographic-assistant.git
-       cd bibliographic-assistant
+8. DÉPLOIEMENT AVEC DOCKER 
+--------------------------------------
+Prérequis : Docker Desktop. Le fichier .env doit exister (section 5).
 
-  b) Creer et activer un environnement virtuel :
-       python -m venv venv
-       Linux/macOS :  source venv/bin/activate
-       Windows     :  venv\Scripts\activate
+  docker compose up --build
+  -> application sur http://localhost:8501  (arrêt : Ctrl+C)
 
-  c) Installer les dependances :
-       pip install -r requirements.txt
+Sans compose (PowerShell) :
+  docker build -t biblio-assistant .
+  docker run --rm -p 8501:8501 --env-file .env `
+      -v "${PWD}/data:/app/data" -v "${PWD}/index:/app/index" biblio-assistant
 
-  d) Configurer les cles API :
-       Linux/macOS :  cp .env.example .env
-       Windows     :  copy .env.example .env
-     puis editer .env et renseigner GROQ_API_KEY (ou ANTHROPIC_API_KEY /
-     OPENAI_API_KEY).
-     Ne JAMAIS publier le fichier .env (GitHub, rapport, etc.).
+Ligne de commande dans le conteneur :
+  docker run --rm -it --env-file .env -v "${PWD}/data:/app/data" `
+      -v "${PWD}/index:/app/index" biblio-assistant python main.py ingest
 
-5. UTILISATION EN LOCAL
------------------------
-  INTERFACE WEB (recommande) :
-       streamlit run app.py
-     puis ouvrir http://localhost:8501 . Ajouter les PDF dans la barre
-     laterale, cliquer sur "Indexer / reindexer", puis poser les questions.
+Les clés ne sont pas copiées dans l'image (.dockerignore) : elles sont
+transmises par --env-file.
 
-  LIGNE DE COMMANDE :
-  1) Copier les articles PDF dans  data/pdfs/
-  2) Construire l'index (a refaire quand les PDF changent) :
-       python main.py ingest
-  3) Poser une question :
-       python main.py ask "Quelle methode les auteurs utilisent-ils ?"
-  4) Ou ouvrir une conversation :
-       python main.py chat        (taper q pour quitter)
 
-  Exemple de sortie :
-       Les auteurs utilisent l'auto-attention [1][3] ...
-       Sources :
-         [1] paper_nlp.pdf, p.2  (similarite 0.61)
-         [3] paper_nlp.pdf, p.5  (similarite 0.48)
-
-6. CONFIGURATION (fichier .env ou variables d'environnement)
------------------------------------------------------------
-  LLM_PROVIDER     groq | anthropic | openai
-  LLM_MODEL        nom du modele du fournisseur choisi
-                   (ex. llama-3.3-70b-versatile pour Groq)
-  GROQ_API_KEY     cle API Groq (si LLM_PROVIDER=groq)
-  ANTHROPIC_API_KEY / OPENAI_API_KEY   cles des autres fournisseurs
-  EMBED_PROVIDER   local (defaut) | openai
-  EMBED_MODEL      paraphrase-multilingual-MiniLM-L12-v2 (defaut, multilingue)
-  CHUNK_SIZE       taille d'un passage en caracteres (defaut 900)
-  CHUNK_OVERLAP    chevauchement entre passages (defaut 150)
-  TOP_K            nombre de passages envoyes au LLM (defaut 5)
-
-  Important : si vous changez de modele d'embeddings, relancer
-  "python main.py ingest" (les dimensions des vecteurs different).
-
-7. DEPLOIEMENT AVEC DOCKER
---------------------------
-  Construire l'image (une seule fois, a la racine du projet) :
-       docker build -t biblio-assistant .
-
-  A) Interface web Streamlit (http://localhost:8501) :
-       docker run --rm -it --env-file .env -p 8501:8501 -v "<chemin>/data:/app/data" -v "<chemin>/index:/app/index" --entrypoint streamlit biblio-assistant run app.py --server.address=0.0.0.0
-
-  B) Ligne de commande :
-       docker run --rm -it --env-file .env -v "<chemin>/data:/app/data" -v "<chemin>/index:/app/index" biblio-assistant ingest
-       docker run --rm -it --env-file .env -v "<chemin>/data:/app/data" -v "<chemin>/index:/app/index" biblio-assistant chat
-
-  Notes :
-  - Remplacer <chemin> par le chemin absolu du projet
-    (Windows PowerShell : ${PWD} ; Linux/macOS : $(pwd)).
-  - --env-file .env transmet les cles API au conteneur (le fichier .env
-    n'est jamais copie dans l'image ni envoye sur GitHub).
-  - Les volumes -v conservent les PDF et l'index apres l'arret du
-    conteneur.
-
-8. PUBLICATION SUR GITHUB
+9. PUBLICATION SUR GITHUB
 -------------------------
-  Prerequis : un compte GitHub, Git installe, et un depot VIDE cree sur
-  github.com (sans README, sans .gitignore, sans licence).
+Prérequis : compte GitHub, Git installé, dépôt VIDE créé sur github.com
+(sans README ni .gitignore ajoutés par GitHub).
+Le fichier .gitignore doit exister AVANT le premier « git add » : il
+empêche d'envoyer .env (clés API), venv/ et index/.
 
-  Le fichier .gitignore doit exister AVANT le premier "git add" : il
-  empeche d'envoyer .env (cles API), venv/ et index/. Contenu :
-       .env
-       venv/
-       index/
-       __pycache__/
+  git config --global user.name  "Votre Nom"
+  git config --global user.email "vous@exemple.com"
+  git init
+  git branch -M main
+  git add .
+  git status          (vérifier : .env et venv ne doivent PAS apparaître)
+  git commit -m "Assistant de recherche bibliographique (RAG)"
+  git remote add origin https://github.com/VOTRE_COMPTE/NOM_DU_DEPOT.git
+  git push -u origin main
 
-    git config --global user.name  "Votre Nom"
-    git config --global user.email "vous@exemple.com"
-    git init
-    git branch -M main
-    git add .
-    git status                  (verifier : .env et venv ne doivent PAS apparaitre)
-    git commit -m "Assistant de recherche bibliographique (RAG)"
-    git remote add origin https://github.com/mghaary/bibliographic-assistant.git
-    git push -u origin main
-    git ls-files                (verifier que .env n'est PAS dans la liste)
+Le dépôt contient alors le code, README.txt, requirements.txt et le
+dossier docs/ (rapport PDF + présentation PPTX).
+Si une clé API a été envoyée par erreur : la révoquer immédiatement et
+en créer une nouvelle (la supprimer du dépôt ne suffit pas).
+Pour récupérer le projet sur une autre machine :
+  git clone https://github.com/VOTRE_COMPTE/NOM_DU_DEPOT.git
+puis suivre la section 2.
 
-  Problemes frequents :
-  - "Push cannot contain secrets" : une cle API est dans le commit.
-    Retirer .env de l'index (git rm --cached .env), l'ajouter a
-    .gitignore, puis refaire le commit (git commit --amend).
-  - "email privacy restrictions" : utiliser l'adresse noreply de GitHub
-    (ID+compte@users.noreply.github.com) dans git config user.email.
-  - Si une cle API a ete envoyee par erreur sur GitHub : la revoquer
-    immediatement et en creer une nouvelle (la supprimer du depot ne
-    suffit pas).
 
-9. DEPLOIEMENT EN LIGNE (Streamlit Community Cloud)
----------------------------------------------------
-  1) Pousser le projet sur GitHub (section 8).
-  2) Aller sur https://share.streamlit.io , se connecter avec GitHub,
-     puis "Create app" : choisir le depot, la branche main et le
-     fichier principal  app.py .
-  3) Dans "Advanced settings" > "Secrets", coller (format TOML) :
-       LLM_PROVIDER = "groq"
-       LLM_MODEL = "llama-3.3-70b-versatile"
-       GROQ_API_KEY = "gsk_..."
-       EMBED_PROVIDER = "local"
-       EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
-  4) Cliquer sur "Deploy", puis dans l'application : ajouter les PDF et
-     cliquer sur "Indexer / reindexer".
-  Limites : le disque est temporaire (PDF et index disparaissent au
-  redemarrage) et l'offre gratuite a une memoire limitee ; le modele
-  d'embeddings local peut etre lourd. La cle API ne doit jamais etre
-  ecrite dans le code : uniquement dans "Secrets". Pour une demonstration
-  fiable, lancer l'application en local (section 5) ou avec Docker
-  (section 7).
+10. DÉPLOIEMENT EN LIGNE 
+----------------------------------------------------------------
+  1) Pousser le projet sur GitHub (section 9).
+  2) https://share.streamlit.io -> se connecter avec GitHub ->
+     « Create app » : dépôt, branche main, fichier principal app.py.
+  3) « Advanced settings » > « Secrets » : coller le contenu de
+     .streamlit/secrets.toml.example (en mettant votre vraie clé).
+  4) « Deploy », puis dans l'application : ajouter les PDF et cliquer
+     sur « Indexer / réindexer ».
+Limites : le disque est temporaire (PDF et index disparaissent au
+redémarrage) et la mémoire de l'offre gratuite est limitée : le modèle
+d'embeddings local peut être trop lourd. Pour une démonstration
+fiable, lancer l'application en local (section 2).
 
-10. TESTS
+
+11. TESTS
 ---------
   python tests/test_pipeline.py
-  Les tests creent 3 PDF synthetiques, construisent un index avec un
-  embedding factice et verifient que la recherche retrouve le bon
-  document. Ils ne necessitent ni cle API ni Internet.
+Crée 3 PDF synthétiques, construit un index avec un embedding factice
+et vérifie que la recherche retrouve le bon document. Aucune clé API
+ni Internet requis. Le test utilise reportlab (inclus dans requirements.txt).
 
-11. DEPANNAGE
+
+12. DÉPANNAGE
 -------------
-  - "Aucun texte extrait" : PDF absents de data/pdfs ou PDF scannes.
-  - "FileNotFoundError ... faiss.index" : lancer d'abord "ingest".
-  - Erreur d'authentification : verifier la cle dans .env.
-  - Reponses hors sujet : augmenter TOP_K, ou ajuster CHUNK_SIZE.
-  - Docker : "port is already allocated" : fermer Streamlit local ou
-    utiliser -p 8502:8501 puis ouvrir http://localhost:8502 .
+  « Python introuvable » : réinstaller Python en cochant « Add python.exe
+      to PATH », ou essayer « py » à la place de « python ».
+  Activation du venv bloquée (PowerShell) : voir section 4.
+  Erreur pendant « pip install » : vérifier la connexion Internet ;
+      essayer Python 3.12 ; relancer install.bat.
+  « No module named ... » : l'environnement virtuel n'est pas activé
+      (utiliser run.bat, ou venv\Scripts\activate).
+  Première indexation très lente : téléchargement du modèle (une fois).
+  « Aucun texte extrait » : data/pdfs est vide, ou PDF scannés.
+  « FileNotFoundError ... faiss.index » : indexer d'abord (bouton
+      « Indexer / réindexer » ou python main.py ingest).
+  « Clé API manquante » / erreur d'authentification : clé absente ou
+      incomplète dans .env, ou nom de variable incorrect (section 5).
+  Erreur 429 (Groq) : limite de requêtes atteinte, patienter un peu.
+  Réponses hors sujet : augmenter TOP_K, réindexer avec d'autres
+      CHUNK_SIZE / CHUNK_OVERLAP.
+  Le port 8501 est occupé : streamlit run app.py --server.port 8502
 
-12. LIMITES CONNUES
+
+13. LIMITES CONNUES
 -------------------
-  - Pas d'OCR, tableaux et formules mal extraits par pypdf.
-  - Index FlatIP exact : suffisant jusqu'a quelques dizaines de milliers
-    de passages ; au-dela, passer a un index IVF ou HNSW de FAISS.
-  - Le LLM peut mal citer : toujours verifier les passages sources.
+  - Pas d'OCR ; tableaux et formules mal extraits par pypdf.
+  - Index FAISS exact (IndexFlatIP) : adapté jusqu'à quelques dizaines
+    de milliers de passages.
+  - Le LLM peut mal attribuer une citation : vérifier les sources.
+
+
+14. CONTENU DES LIVRABLES
+-------------------------
+  README.txt        ce fichier (installation et déploiement)
+  docs/Rapport_Assistant_Recherche_Bibliographique.pdf
+  docs/Presentation_Assistant_Recherche_Bibliographique.pptx
+  code source       app.py, main.py, biblio/, tests/
+
+
+15. TRAVAIL EN ÉQUIPE (COLLABORATEURS)
+--------------------------------------
+Pour le propriétaire du dépôt : GitHub > Settings > Collaborators >
+« Add people » > nom d'utilisateur ou e-mail. Le collaborateur accepte
+l'invitation reçue par e-mail.
+
+Pour le collaborateur (une fois : installation, sections 2 et 5) :
+  git clone https://github.com/COMPTE/NOM_DU_DEPOT.git
+  cd NOM_DU_DEPOT
+  git checkout -b ma-modification     (une branche par modification)
+  ... modifier les fichiers, tester (run.bat ou python tests/test_pipeline.py) ...
+  git status
+  git add .
+  git commit -m "Description courte de la modification"
+  git push -u origin ma-modification
+Puis, sur GitHub : « Compare & pull request » > le propriétaire relit
+et clique sur « Merge ». Pour récupérer les changements des autres :
+  git checkout main
+  git pull
+
